@@ -1,4 +1,3 @@
-
 import sqlite3
 import math
 from datetime import date
@@ -31,114 +30,39 @@ st.markdown("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
-html, body, [class*="css"] {
-    font-family: Inter, sans-serif;
-}
-
+html, body, [class*="css"] { font-family: Inter, sans-serif; }
 .stApp {
-    background: radial-gradient(
-        circle at 15% 0%,
-        #172b45 0%,
-        #0b1220 42%,
-        #080d17 100%
-    );
+    background: radial-gradient(circle at 15% 0%, #172b45 0%, #0b1220 42%, #080d17 100%);
     color: #edf4ff;
 }
-
-[data-testid="stSidebar"] {
-    background: #0b1422;
-    border-right: 1px solid #23344b;
-}
-
-[data-testid="stHeader"] {
-    background: rgba(8,13,23,0.85);
-}
-
-.geo-kicker {
-    color: #8da8c7;
-    font-size: .78rem;
-    letter-spacing: .18em;
-    font-weight: 700;
-}
-
-.geo-title {
-    color: #f2f7ff;
-    font-size: 2.1rem;
-    font-weight: 800;
-    letter-spacing: .06em;
-    margin: 0;
-}
-
-.geo-sub {
-    color: #9bb0c9;
-    margin-top: .15rem;
-}
-
+[data-testid="stSidebar"] { background: #0b1422; border-right: 1px solid #23344b; }
+[data-testid="stHeader"] { background: rgba(8,13,23,0.85); }
+.geo-kicker { color:#8da8c7; font-size:.78rem; letter-spacing:.18em; font-weight:700; }
+.geo-title { color:#f2f7ff; font-size:2.1rem; font-weight:800; letter-spacing:.06em; margin:0; }
+.geo-sub { color:#9bb0c9; margin-top:.15rem; }
 .metric-card {
-    background: linear-gradient(
-        145deg,
-        rgba(25,43,66,.96),
-        rgba(13,24,39,.96)
-    );
-    border: 1px solid #2b405a;
-    border-radius: 16px;
-    padding: 18px 20px;
-    min-height: 112px;
+    background:linear-gradient(145deg,rgba(25,43,66,.96),rgba(13,24,39,.96));
+    border:1px solid #2b405a; border-radius:16px; padding:18px 20px; min-height:112px;
 }
-
-.metric-label {
-    color: #9eb3cd;
-    font-size: .82rem;
-    margin-bottom: 8px;
-}
-
-.metric-value {
-    color: #f4f8ff;
-    font-size: 1.75rem;
-    font-weight: 800;
-    line-height: 1.2;
-}
-
-.metric-note {
-    color: #8fa6c1;
-    font-size: .75rem;
-    margin-top: 7px;
-}
-
-.section-head {
-    color: #eaf2ff;
-    font-size: 1.1rem;
-    font-weight: 700;
-    margin: .4rem 0 .7rem;
-}
-
+.metric-label { color:#9eb3cd; font-size:.82rem; margin-bottom:8px; }
+.metric-value { color:#f4f8ff; font-size:1.65rem; font-weight:800; line-height:1.2; }
+.metric-note { color:#8fa6c1; font-size:.75rem; margin-top:7px; }
+.section-head { color:#eaf2ff; font-size:1.1rem; font-weight:700; margin:.4rem 0 .7rem; }
 div[data-testid="stForm"] {
-    background: rgba(18,31,49,.75);
-    border: 1px solid #2b405a;
-    padding: 16px;
-    border-radius: 14px;
+    background:rgba(18,31,49,.75); border:1px solid #2b405a; padding:16px; border-radius:14px;
 }
-
-.stButton button,
-.stFormSubmitButton button {
-    border-radius: 10px;
-    font-weight: 700;
-}
+.stButton button, .stFormSubmitButton button { border-radius:10px; font-weight:700; }
 </style>
 """, unsafe_allow_html=True)
 
 
 # =====================================================
-# DATABASE
+# DATABASE / MIGRATION
 # =====================================================
 
 def connect():
-    con = sqlite3.connect(
-        DB_PATH,
-        check_same_thread=False
-    )
+    con = sqlite3.connect(DB_PATH, check_same_thread=False)
 
-    # 既存の収支テーブルを維持
     con.execute("""
         CREATE TABLE IF NOT EXISTS transactions (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -150,7 +74,6 @@ def connect():
         )
     """)
 
-    # 設定テーブル
     con.execute("""
         CREATE TABLE IF NOT EXISTS settings (
             key TEXT PRIMARY KEY,
@@ -158,11 +81,21 @@ def connect():
         )
     """)
 
-    # 月別手取りテーブル
+    # Existing table is retained: monthly salary take-home by month.
     con.execute("""
         CREATE TABLE IF NOT EXISTS monthly_income (
             month TEXT PRIMARY KEY,
             amount INTEGER NOT NULL
+        )
+    """)
+
+    # New table: June / December bonus take-home.
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS bonus_income (
+            year INTEGER NOT NULL,
+            month INTEGER NOT NULL CHECK(month IN (6, 12)),
+            amount INTEGER NOT NULL,
+            PRIMARY KEY(year, month)
         )
     """)
 
@@ -184,13 +117,16 @@ def connect():
         "lessons": 10000,
         "subscriptions": 2000,
         "food_daily": 95000,
+        "bonus_tax": 30000,
+        "bonus_free": 100000,
+        "bonus_horse": 20000,
     }
 
     for key, value in defaults.items():
-        con.execute("""
-            INSERT OR IGNORE INTO settings (key, value)
-            VALUES (?, ?)
-        """, (key, str(value)))
+        con.execute(
+            "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
+            (key, str(value))
+        )
 
     con.commit()
     return con
@@ -208,168 +144,94 @@ def yen(value):
 
 
 def get_settings():
-    rows = conn.execute(
-        "SELECT key, value FROM settings"
-    ).fetchall()
-
-    return {
-        key: int(value)
-        for key, value in rows
-    }
+    rows = conn.execute("SELECT key, value FROM settings").fetchall()
+    return {key: int(value) for key, value in rows}
 
 
 def save_setting(key, value):
     conn.execute("""
-        INSERT INTO settings (key, value)
-        VALUES (?, ?)
-        ON CONFLICT(key)
-        DO UPDATE SET value = excluded.value
+        INSERT INTO settings (key, value) VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
     """, (key, str(int(value))))
-
     conn.commit()
 
 
 def get_monthly_income(month):
-    row = conn.execute("""
-        SELECT amount
-        FROM monthly_income
-        WHERE month = ?
-    """, (month,)).fetchone()
-
-    if row:
-        return int(row[0])
-
-    return settings["take_home"]
+    row = conn.execute(
+        "SELECT amount FROM monthly_income WHERE month = ?", (month,)
+    ).fetchone()
+    return int(row[0]) if row else settings["take_home"]
 
 
 def save_monthly_income(month, amount):
     conn.execute("""
-        INSERT INTO monthly_income (month, amount)
-        VALUES (?, ?)
-        ON CONFLICT(month)
-        DO UPDATE SET amount = excluded.amount
+        INSERT INTO monthly_income (month, amount) VALUES (?, ?)
+        ON CONFLICT(month) DO UPDATE SET amount = excluded.amount
     """, (month, int(amount)))
-
     conn.commit()
 
 
-def get_yearly_average_income(year):
-    rows = conn.execute("""
-        SELECT amount
-        FROM monthly_income
-        WHERE month LIKE ?
-        ORDER BY month
-    """, (f"{year}-%",)).fetchall()
+def get_bonus_income(year, month):
+    row = conn.execute(
+        "SELECT amount FROM bonus_income WHERE year = ? AND month = ?",
+        (int(year), int(month))
+    ).fetchone()
+    return int(row[0]) if row else 0
 
-    if not rows:
-        return None
 
-    values = [int(row[0]) for row in rows]
-
-    return {
-        "average": round(sum(values) / len(values)),
-        "count": len(values),
-        "total": sum(values),
-    }
+def save_bonus_income(year, month, amount):
+    conn.execute("""
+        INSERT INTO bonus_income (year, month, amount) VALUES (?, ?, ?)
+        ON CONFLICT(year, month) DO UPDATE SET amount = excluded.amount
+    """, (int(year), int(month), int(amount)))
+    conn.commit()
 
 
 def load_transactions():
     return pd.read_sql_query("""
-        SELECT
-            id,
-            tx_date,
-            tx_type,
-            category,
-            amount,
-            memo
+        SELECT id, tx_date, tx_type, category, amount, memo
         FROM transactions
         ORDER BY tx_date DESC, id DESC
     """, conn)
 
 
-def add_transaction(
-    tx_date,
-    tx_type,
-    category,
-    amount,
-    memo
-):
+def add_transaction(tx_date, tx_type, category, amount, memo):
     conn.execute("""
-        INSERT INTO transactions (
-            tx_date,
-            tx_type,
-            category,
-            amount,
-            memo
-        )
+        INSERT INTO transactions (tx_date, tx_type, category, amount, memo)
         VALUES (?, ?, ?, ?, ?)
-    """, (
-        tx_date.isoformat(),
-        tx_type,
-        category,
-        int(amount),
-        memo.strip()
-    ))
-
+    """, (tx_date.isoformat(), tx_type, category, int(amount), memo.strip()))
     conn.commit()
 
 
 def delete_transaction(tx_id):
-    conn.execute("""
-        DELETE FROM transactions
-        WHERE id = ?
-    """, (int(tx_id),))
-
+    conn.execute("DELETE FROM transactions WHERE id = ?", (int(tx_id),))
     conn.commit()
 
 
-# =====================================================
-# SETTINGS
-# =====================================================
+def get_month_transactions(month, all_df=None):
+    data = all_df if all_df is not None else load_transactions()
+    if data.empty:
+        return data.copy()
+    return data[data["tx_date"].str.startswith(month)].copy()
 
-settings = get_settings()
 
+def sum_type(data, tx_type):
+    if data.empty:
+        return 0
+    return int(data.loc[data["tx_type"] == tx_type, "amount"].sum())
 
-# =====================================================
-# ASSET FORMATION CALCULATION
-# =====================================================
 
 def calculate_plan(s):
-
     nisa_annual = s["nisa_monthly"] * 12
+    child_annual = s["child_monthly"] * 12
+    bonus_annual = s["bonus_savings"] * s["bonus_count"]
 
-    child_annual = (
-        s["child_monthly"] * 12
-    )
-
-    bonus_annual = (
-        s["bonus_savings"] *
-        s["bonus_count"]
-    )
-
-    required_from_salary_and_refund = max(
+    remaining_target = max(
         0,
-        s["annual_target"]
-        - nisa_annual
-        - child_annual
-        - bonus_annual
+        s["annual_target"] - nisa_annual - child_annual - bonus_annual
     )
-
-    salary_savings_annual = max(
-        0,
-        required_from_salary_and_refund
-        - s["year_end_refund"]
-    )
-
-    monthly_salary_savings = math.ceil(
-        salary_savings_annual / 12
-    )
-
-    refund_surplus = max(
-        0,
-        s["year_end_refund"]
-        - required_from_salary_and_refund
-    )
+    salary_savings_annual = max(0, remaining_target - s["year_end_refund"])
+    monthly_salary_savings = math.ceil(salary_savings_annual / 12)
 
     return {
         "nisa_annual": nisa_annual,
@@ -377,62 +239,58 @@ def calculate_plan(s):
         "bonus_annual": bonus_annual,
         "salary_savings_annual": salary_savings_annual,
         "monthly_salary_savings": monthly_salary_savings,
-        "refund_surplus": refund_surplus,
-        "required_from_salary_and_refund":
-            required_from_salary_and_refund,
+        "remaining_target": remaining_target,
+        "refund_surplus": max(0, s["year_end_refund"] - remaining_target),
     }
 
 
-plan = calculate_plan(settings)
-
-
-# =====================================================
-# MONTHLY BUDGET
-# =====================================================
-
-def get_monthly_budget(s, plan):
-
+def monthly_budget(s, plan):
     return {
         "NISA積立": s["nisa_monthly"],
-        "現金貯金（給料から）":
-            plan["monthly_salary_savings"],
+        "現金貯金（給料から）": plan["monthly_salary_savings"],
         "水道・電気": s["water_electricity"],
         "通信費": s["communication"],
         "生命保険": s["insurance"],
         "ガソリン": s["gasoline"],
         "子どもの習い事": s["lessons"],
         "サブスク": s["subscriptions"],
-        "食費・外食・日用品・衣服":
-            s["food_daily"],
+        "食費・外食・日用品・衣服": s["food_daily"],
         "競馬": s["horse_monthly"],
     }
 
 
-MONTHLY_PLAN = get_monthly_budget(
-    settings,
-    plan
-)
+def month_income_summary(month, data=None):
+    year = int(month[:4])
+    month_num = int(month[5:7])
+    salary = get_monthly_income(month)
+    child_allowance = settings["child_monthly"]
+    bonus = get_bonus_income(year, month_num) if month_num in (6, 12) else 0
+    tx = get_month_transactions(month, data)
+    irregular = sum_type(tx, "臨時収入")
+    return {
+        "salary": salary,
+        "child_allowance": child_allowance,
+        "bonus": bonus,
+        "irregular": irregular,
+        "total": salary + child_allowance + bonus + irregular,
+    }
 
-CATEGORIES = list(MONTHLY_PLAN.keys()) + [
-    "医療・薬",
-    "教育・学校",
-    "車・交通",
-    "家具・家電",
-    "交際・レジャー",
-    "その他",
+
+# =====================================================
+# SETTINGS / CONSTANTS
+# =====================================================
+
+settings = get_settings()
+plan = calculate_plan(settings)
+MONTHLY_PLAN = monthly_budget(settings, plan)
+
+EXPENSE_CATEGORIES = list(MONTHLY_PLAN.keys()) + [
+    "医療・薬", "教育・学校", "車・交通", "家具・家電",
+    "交際・レジャー", "旅行・帰省", "その他",
 ]
-
 ASSET_CATEGORIES = [
-    "NISA積立",
-    "現金貯金（給料から）",
-    "子ども用資金（児童手当）",
-    "ボーナス貯金",
-]
-
-TYPE_OPTIONS = [
-    "生活支出",
-    "貯蓄・投資",
-    "臨時収入",
+    "NISA積立", "現金貯金（給料から）", "子ども用資金",
+    "ボーナス貯金", "その他貯金", "その他投資",
 ]
 
 
@@ -441,120 +299,46 @@ TYPE_OPTIONS = [
 # =====================================================
 
 today = date.today()
-
 default_month = today.strftime("%Y-%m")
 
 with st.sidebar:
-
-    st.markdown(
-        '<div class="geo-kicker">'
-        'PERSONAL FINANCE SYSTEM'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-    st.markdown(
-        '<div class="geo-title" '
-        'style="font-size:1.5rem">'
-        'GEO MONEY</div>',
-        unsafe_allow_html=True
-    )
-
-    st.caption(
-        "家計を見える化して、資産形成を続ける。"
-    )
+    st.markdown('<div class="geo-kicker">PERSONAL FINANCE SYSTEM</div>', unsafe_allow_html=True)
+    st.markdown('<div class="geo-title" style="font-size:1.5rem">GEO MONEY</div>', unsafe_allow_html=True)
+    st.caption("家計を見える化して、資産形成を続ける。")
 
     page = st.radio(
         "MENU",
-        [
-            "ダッシュボード",
-            "収支を入力",
-            "明細・修正",
-            "年間プラン",
-            "設定",
-        ]
+        ["ダッシュボード", "収入管理", "支出・貯蓄入力", "明細・修正", "年間分析", "設定"]
     )
-
     st.divider()
-
-    selected_month = st.text_input(
-        "表示する月（YYYY-MM）",
-        value=default_month
-    )
-
-    valid_month = False
+    selected_month = st.text_input("表示する月（YYYY-MM）", value=default_month)
 
     try:
-        date(
-            int(selected_month[:4]),
-            int(selected_month[5:7]),
-            1
-        )
-
-        valid_month = (
-            len(selected_month) == 7
-            and selected_month[4] == "-"
-        )
-
-    except (ValueError, TypeError):
+        parsed_month = date(int(selected_month[:4]), int(selected_month[5:7]), 1)
+        valid_month = len(selected_month) == 7 and selected_month[4] == "-"
+    except (ValueError, TypeError, IndexError):
         valid_month = False
 
     if not valid_month:
-        st.warning(
-            "月は YYYY-MM 形式で入力してください。"
-        )
-
+        st.warning("月は YYYY-MM 形式で入力してください。")
         selected_month = default_month
 
 
 # =====================================================
-# DATA
+# GLOBAL DATA
 # =====================================================
 
 df = load_transactions()
+month_df = get_month_transactions(selected_month, df)
+income = month_income_summary(selected_month, df)
+current_income = income["total"]
+living = sum_type(month_df, "生活支出")
+saving = sum_type(month_df, "貯蓄・投資")
+monthly_balance = current_income - living - saving
 
-if not df.empty:
-    month_df = df[
-        df["tx_date"].str.startswith(
-            selected_month
-        )
-    ].copy()
-else:
-    month_df = df.copy()
-
-
-current_income = get_monthly_income(
-    selected_month
-)
-
-year_average = get_yearly_average_income(
-    selected_month[:4]
-)
-
-
-# =====================================================
-# HEADER
-# =====================================================
-
-st.markdown(
-    '<div class="geo-kicker">'
-    'GEO FINANCIAL CONTROL'
-    '</div>',
-    unsafe_allow_html=True
-)
-
-st.markdown(
-    '<div class="geo-title">GEO MONEY</div>',
-    unsafe_allow_html=True
-)
-
-st.markdown(
-    '<div class="geo-sub">'
-    '毎月の収支と、家族の未来のための資産形成を管理。'
-    '</div>',
-    unsafe_allow_html=True
-)
-
+st.markdown('<div class="geo-kicker">GEO FINANCIAL CONTROL</div>', unsafe_allow_html=True)
+st.markdown('<div class="geo-title">GEO MONEY</div>', unsafe_allow_html=True)
+st.markdown('<div class="geo-sub">毎月の収入・支出・投資・貯金を一元管理。</div>', unsafe_allow_html=True)
 st.write("")
 
 
@@ -563,667 +347,339 @@ st.write("")
 # =====================================================
 
 if page == "ダッシュボード":
-
-    st.markdown(
-        '<div class="section-head">'
-        '月別手取り管理'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-    st.caption(
-        f"現在表示中：{selected_month}"
-    )
-
-    with st.form("monthly_income_form"):
-
-        monthly_income = st.number_input(
-            "この月の手取り（円）",
-            min_value=0,
-            max_value=10000000,
-            value=int(current_income),
-            step=1000
-        )
-
-        income_saved = st.form_submit_button(
-            "手取りを保存",
-            use_container_width=True
-        )
-
-        if income_saved:
-
-            save_monthly_income(
-                selected_month,
-                monthly_income
-            )
-
-            st.success(
-                "この月の手取りを保存しました。"
-            )
-
-            st.rerun()
-
-    current_income = get_monthly_income(
-        selected_month
-    )
-
-    if year_average:
-
-        st.caption(
-            f"{selected_month[:4]}年の入力済み平均手取り："
-            f"{yen(year_average['average'])}"
-            f"（{year_average['count']}か月分）"
-        )
-
-    st.divider()
-
-    living = (
-        int(
-            month_df.loc[
-                month_df.tx_type == "生活支出",
-                "amount"
-            ].sum()
-        )
-        if not month_df.empty else 0
-    )
-
-    saving = (
-        int(
-            month_df.loc[
-                month_df.tx_type == "貯蓄・投資",
-                "amount"
-            ].sum()
-        )
-        if not month_df.empty else 0
-    )
-
-    budgeted = sum(MONTHLY_PLAN.values())
-
-    remaining = (
-        current_income - budgeted
-    )
-
-    c1, c2, c3, c4 = st.columns(4)
+    st.markdown('<div class="section-head">月間キャッシュフロー</div>', unsafe_allow_html=True)
+    st.caption(f"表示中：{selected_month}｜給与・児童手当・ボーナス・臨時収入を合算")
 
     cards = [
-        (
-            "手取り月収",
-            yen(current_income),
-            "住宅ローン・車保険控除後"
-        ),
-        (
-            "登録した生活支出",
-            yen(living),
-            "入力した実績"
-        ),
-        (
-            "登録した貯蓄・投資",
-            yen(saving),
-            "NISA・現金貯金など"
-        ),
-        (
-            "予算上の予備費",
-            yen(remaining),
-            "月次計画ベース"
-        ),
+        ("今月の収入合計", yen(current_income), "給与＋児童手当＋ボーナス＋臨時収入"),
+        ("生活支出", yen(living), "登録した支出実績"),
+        ("投資・貯金", yen(saving), "登録した資産形成実績"),
+        ("今月の残額", yen(monthly_balance), "収入 − 生活支出 − 投資・貯金"),
     ]
-
-    for col, (label, value, note) in zip(
-        [c1, c2, c3, c4],
-        cards
-    ):
-
+    cols = st.columns(4)
+    for col, (label, value, note) in zip(cols, cards):
         with col:
-
             st.markdown(
-                f'<div class="metric-card">'
-                f'<div class="metric-label">{label}</div>'
-                f'<div class="metric-value">{value}</div>'
-                f'<div class="metric-note">{note}</div>'
-                f'</div>',
+                f'<div class="metric-card"><div class="metric-label">{label}</div>'
+                f'<div class="metric-value">{value}</div><div class="metric-note">{note}</div></div>',
                 unsafe_allow_html=True
             )
 
     st.write("")
+    a, b = st.columns([1, 1])
 
-    left, right = st.columns([1.2, 1])
-
-    with left:
-
-        st.markdown(
-            '<div class="section-head">'
-            '今月の予算と実績'
-            '</div>',
-            unsafe_allow_html=True
-        )
-
-        rows = []
-
-        for category, budget in MONTHLY_PLAN.items():
-
-            actual = (
-                int(
-                    month_df.loc[
-                        month_df.category == category,
-                        "amount"
-                    ].sum()
-                )
-                if not month_df.empty else 0
-            )
-
-            rows.append({
-                "項目": category,
-                "予算": budget,
-                "実績": actual,
-                "残り": budget - actual,
-            })
-
-        budget_df = pd.DataFrame(rows)
-
+    with a:
+        st.markdown('<div class="section-head">今月の収入内訳</div>', unsafe_allow_html=True)
+        income_df = pd.DataFrame([
+            ["給与手取り", income["salary"]],
+            ["児童手当（月平均設定）", income["child_allowance"]],
+            ["ボーナス", income["bonus"]],
+            ["臨時収入", income["irregular"]],
+        ], columns=["収入項目", "金額"])
         st.dataframe(
-            budget_df,
-            use_container_width=True,
-            hide_index=True,
-            column_config={
-                "予算":
-                    st.column_config.NumberColumn(
-                        format="¥%d"
-                    ),
-                "実績":
-                    st.column_config.NumberColumn(
-                        format="¥%d"
-                    ),
-                "残り":
-                    st.column_config.NumberColumn(
-                        format="¥%d"
-                    ),
-            },
+            income_df, use_container_width=True, hide_index=True,
+            column_config={"金額": st.column_config.NumberColumn(format="¥%d")}
         )
 
-    with right:
-
-        st.markdown(
-            '<div class="section-head">'
-            '今月の支出内訳'
-            '</div>',
-            unsafe_allow_html=True
+        st.markdown('<div class="section-head">今月の資産形成</div>', unsafe_allow_html=True)
+        asset_df = (
+            month_df[month_df["tx_type"] == "貯蓄・投資"]
+            .groupby("category", as_index=False)["amount"].sum()
+            if not month_df.empty else pd.DataFrame(columns=["category", "amount"])
         )
+        if not asset_df.empty:
+            asset_df.columns = ["投資・貯金項目", "金額"]
+            st.dataframe(
+                asset_df, use_container_width=True, hide_index=True,
+                column_config={"金額": st.column_config.NumberColumn(format="¥%d")}
+            )
+        else:
+            st.info("投資・貯金の実績はまだありません。")
 
+    with b:
+        st.markdown('<div class="section-head">今月の支出内訳</div>', unsafe_allow_html=True)
         expense_df = (
-            month_df[
-                month_df.tx_type == "生活支出"
-            ]
-            if not month_df.empty
-            else pd.DataFrame()
+            month_df[month_df["tx_type"] == "生活支出"]
+            .groupby("category", as_index=False)["amount"].sum()
+            .sort_values("amount", ascending=False)
+            if not month_df.empty else pd.DataFrame()
         )
-
         if not expense_df.empty:
-
-            chart = (
-                expense_df.groupby(
-                    "category",
-                    as_index=False
-                )["amount"]
-                .sum()
-                .sort_values(
-                    "amount",
-                    ascending=False
-                )
-            )
-
-            st.bar_chart(
-                chart.set_index("category")
-            )
-
+            st.bar_chart(expense_df.set_index("category"))
         else:
+            st.info("生活支出の実績はまだありません。")
 
-            st.info(
-                "まだ実績がありません。"
-            )
-
-        st.markdown(
-            '<div class="section-head">'
-            '資産形成の基本ルール'
-            '</div>',
-            unsafe_allow_html=True
-        )
-
-        st.markdown(f"""
-        - **NISA：月 {yen(settings['nisa_monthly'])}**
-        - 給料からの現金貯金：月 {yen(plan['monthly_salary_savings'])}
-        - 児童手当：月 {yen(settings['child_monthly'])}（子ども用）
-        - ボーナス貯金：年間 {yen(plan['bonus_annual'])}
-        - 競馬予算：月 {yen(settings['horse_monthly'])}
-        """)
-
-    st.divider()
-
-    st.markdown(
-        '<div class="section-head">'
-        '年間資産形成の進捗目標'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-    st.metric(
-        "年間目標",
-        yen(settings["annual_target"])
-    )
-
-    st.caption(
-        f"NISA {yen(plan['nisa_annual'])} ＋ "
-        f"児童手当 {yen(plan['child_annual'])} ＋ "
-        f"ボーナス {yen(plan['bonus_annual'])} ＋ "
-        "給料・還付金からの貯金"
-    )
-
-
-# =====================================================
-# TRANSACTION ENTRY
-# =====================================================
-
-elif page == "収支を入力":
-
-    st.markdown(
-        '<div class="section-head">'
-        '新しい明細を登録'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-    st.caption(
-        "日々の支出、貯蓄・投資、臨時収入を記録できます。"
-    )
-
-    with st.form(
-        "add_transaction_form",
-        clear_on_submit=True
-    ):
-
-        col1, col2 = st.columns(2)
-
-        tx_date = col1.date_input(
-            "日付",
-            value=today
-        )
-
-        tx_type = col2.selectbox(
-            "種類",
-            TYPE_OPTIONS
-        )
-
-        if tx_type == "生活支出":
-
-            category_options = CATEGORIES
-
-        elif tx_type == "貯蓄・投資":
-
-            category_options = ASSET_CATEGORIES
-
-        else:
-
-            category_options = [
-                "給与",
-                "児童手当",
-                "ボーナス",
-                "年末調整還付金",
-                "その他収入",
-            ]
-
-        category = st.selectbox(
-            "項目",
-            category_options
-        )
-
-        amount = st.number_input(
-            "金額（円）",
-            min_value=1,
-            max_value=10000000,
-            value=1000,
-            step=500
-        )
-
-        memo = st.text_input(
-            "メモ（任意）",
-            placeholder="例：スーパー、電気代、NISA積立など"
-        )
-
-        submitted = st.form_submit_button(
-            "この内容で登録",
-            use_container_width=True
-        )
-
-        if submitted:
-
-            add_transaction(
-                tx_date,
-                tx_type,
-                category,
-                amount,
-                memo
-            )
-
-            st.success(
-                f"{yen(amount)} を登録しました。"
-            )
-
-            st.rerun()
-
-
-# =====================================================
-# TRANSACTION LIST
-# =====================================================
-
-elif page == "明細・修正":
-
-    st.markdown(
-        '<div class="section-head">'
-        '登録済み明細'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-    if df.empty:
-
-        st.info(
-            "まだ明細がありません。"
-        )
-
-    else:
-
+        st.markdown('<div class="section-head">月間予算と実績</div>', unsafe_allow_html=True)
+        rows = []
+        for category, budget in MONTHLY_PLAN.items():
+            actual = int(month_df.loc[
+                (month_df["tx_type"] == "生活支出") & (month_df["category"] == category),
+                "amount"
+            ].sum()) if not month_df.empty else 0
+            if category in ("NISA積立", "現金貯金（給料から）"):
+                actual = int(month_df.loc[
+                    (month_df["tx_type"] == "貯蓄・投資") & (month_df["category"] == category),
+                    "amount"
+                ].sum()) if not month_df.empty else 0
+            rows.append({"項目": category, "予算目安": budget, "実績": actual, "予算残": budget - actual})
         st.dataframe(
-            df.drop(columns=["id"]),
-            use_container_width=True,
-            hide_index=True,
+            pd.DataFrame(rows), use_container_width=True, hide_index=True,
             column_config={
-                "amount":
-                    st.column_config.NumberColumn(
-                        "金額",
-                        format="¥%d"
-                    )
-            },
-        )
-
-        st.markdown(
-            '<div class="section-head">'
-            '明細を削除'
-            '</div>',
-            unsafe_allow_html=True
-        )
-
-        options = {
-            (
-                f"{row.tx_date}｜"
-                f"{row.tx_type}｜"
-                f"{row.category}｜"
-                f"{yen(row.amount)}｜"
-                f"{row.memo}"
-            ): int(row.id)
-            for row in df.itertuples()
-        }
-
-        selected_label = st.selectbox(
-            "削除する明細",
-            list(options.keys())
-        )
-
-        if st.button(
-            "選択した明細を削除",
-            type="secondary"
-        ):
-
-            delete_transaction(
-                options[selected_label]
-            )
-
-            st.success(
-                "明細を削除しました。"
-            )
-
-            st.rerun()
-
-
-# =====================================================
-# ANNUAL PLAN
-# =====================================================
-
-elif page == "年間プラン":
-
-    st.markdown(
-        '<div class="section-head">'
-        '年間資産形成プラン'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-    plan = calculate_plan(settings)
-
-    table = pd.DataFrame([
-        [
-            "NISA積立",
-            settings["nisa_monthly"],
-            plan["nisa_annual"],
-            "長期投資"
-        ],
-        [
-            "給料からの現金貯金",
-            plan["monthly_salary_savings"],
-            plan["salary_savings_annual"],
-            "還付金を考慮して自動計算"
-        ],
-        [
-            "児童手当",
-            settings["child_monthly"],
-            plan["child_annual"],
-            "子ども用口座で管理"
-        ],
-        [
-            "ボーナス貯金",
-            0,
-            plan["bonus_annual"],
-            "1回あたりの貯金額 × 回数"
-        ],
-        [
-            "年末調整還付金",
-            0,
-            settings["year_end_refund"],
-            "前年参考値。実額に更新"
-        ],
-    ], columns=[
-        "項目",
-        "月額目安",
-        "年間目標",
-        "メモ"
-    ])
-
-    st.dataframe(
-        table,
-        use_container_width=True,
-        hide_index=True,
-        column_config={
-            "月額目安":
-                st.column_config.NumberColumn(
-                    format="¥%d"
-                ),
-            "年間目標":
-                st.column_config.NumberColumn(
-                    format="¥%d"
-                ),
-        },
-    )
-
-    st.markdown(
-        f"""
-        <div class="metric-card">
-            <div class="metric-label">
-                年間資産形成目標
-            </div>
-            <div class="metric-value">
-                {yen(settings['annual_target'])}
-            </div>
-            <div class="metric-note">
-                NISA・現金貯金・児童手当を含む。運用益は含まない。
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
-
-    st.write("")
-
-    st.markdown(
-        '<div class="section-head">'
-        '給料から必要な現金貯金'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-    st.metric(
-        "毎月の必要貯金額",
-        yen(plan["monthly_salary_savings"])
-    )
-
-    st.caption(
-        f"年間目標のうち、NISA・児童手当・ボーナスで "
-        f"{yen(plan['nisa_annual'] + plan['child_annual'] + plan['bonus_annual'])} を確保。"
-    )
-
-    st.caption(
-        f"残りの必要額 "
-        f"{yen(plan['required_from_salary_and_refund'])} から "
-        f"年末調整還付金 "
-        f"{yen(settings['year_end_refund'])} を差し引いて計算。"
-    )
-
-    if plan["refund_surplus"] > 0:
-
-        st.success(
-            f"還付金に余裕があります："
-            f"{yen(plan['refund_surplus'])}"
-        )
-
-    st.divider()
-
-    st.markdown(
-        '<div class="section-head">'
-        '月別手取りの年間実績'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-    year = st.number_input(
-        "確認する年",
-        min_value=2020,
-        max_value=2100,
-        value=settings["start_year"],
-        step=1
-    )
-
-    income_rows = conn.execute("""
-        SELECT month, amount
-        FROM monthly_income
-        WHERE month LIKE ?
-        ORDER BY month
-    """, (f"{year}-%",)).fetchall()
-
-    if income_rows:
-
-        income_df = pd.DataFrame(
-            income_rows,
-            columns=["月", "手取り"]
-        )
-
-        income_df["手取り"] = income_df[
-            "手取り"
-        ].astype(int)
-
-        st.dataframe(
-            income_df,
-            use_container_width=True,
-            hide_index=True,
-            column_config={
-                "手取り":
-                    st.column_config.NumberColumn(
-                        format="¥%d"
-                    )
+                "予算目安": st.column_config.NumberColumn(format="¥%d"),
+                "実績": st.column_config.NumberColumn(format="¥%d"),
+                "予算残": st.column_config.NumberColumn(format="¥%d"),
             }
         )
 
-        avg = round(
-            income_df["手取り"].mean()
+    st.divider()
+    st.markdown('<div class="section-head">資産形成の月間目安</div>', unsafe_allow_html=True)
+    p1, p2, p3 = st.columns(3)
+    p1.metric("NISA積立目標", yen(settings["nisa_monthly"]))
+    p2.metric("給料からの現金貯金目標", yen(plan["monthly_salary_savings"]))
+    p3.metric("児童手当・子ども用資金", yen(settings["child_monthly"]))
+    st.caption("目標額と実績額は別管理です。実際に投資・貯金した金額は「支出・貯蓄入力」から登録してください。")
+
+
+# =====================================================
+# INCOME MANAGEMENT
+# =====================================================
+
+elif page == "収入管理":
+    st.markdown('<div class="section-head">毎月の給与手取り</div>', unsafe_allow_html=True)
+    st.caption("住宅ローン・車保険などが給与天引きされた後、実際に口座へ入る手取り額を入力。")
+
+    with st.form("salary_form"):
+        salary_amount = st.number_input(
+            f"{selected_month} の給与手取り（円）",
+            min_value=0, max_value=10000000,
+            value=int(get_monthly_income(selected_month)), step=1000
         )
-
-        total = int(
-            income_df["手取り"].sum()
-        )
-
-        c1, c2 = st.columns(2)
-
-        c1.metric(
-            "入力済み平均手取り",
-            yen(avg)
-        )
-
-        c2.metric(
-            "入力済み手取り合計",
-            yen(total)
-        )
-
-        st.caption(
-            f"{len(income_df)}か月分の入力実績です。"
-        )
-
-    else:
-
-        st.info(
-            "この年の手取り実績はまだありません。"
-        )
+        salary_submit = st.form_submit_button("月給を保存", use_container_width=True)
+    if salary_submit:
+        save_monthly_income(selected_month, salary_amount)
+        st.success(f"{selected_month} の給与手取りを保存しました。")
+        st.rerun()
 
     st.divider()
+    selected_year = int(selected_month[:4])
+    st.markdown(f'<div class="section-head">{selected_year}年のボーナス手取り</div>', unsafe_allow_html=True)
+    st.caption("6月・12月それぞれの実際の手取り額を入力。通常の月給とは別に集計します。")
 
-    st.markdown(
-        '<div class="section-head">'
-        'ボーナスの配分ルール（1回あたり）'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-    bonus = pd.DataFrame([
-        [
-            "現金貯金",
-            settings["bonus_savings"]
-        ],
-        [
-            "自由費",
-            100000
-        ],
-        [
-            "競馬予算",
-            20000
-        ],
-        [
-            "固定資産税",
-            30000
-        ],
-    ], columns=[
-        "項目",
-        "金額"
-    ])
-
-    st.dataframe(
-        bonus,
-        use_container_width=True,
-        hide_index=True,
-        column_config={
-            "金額":
-                st.column_config.NumberColumn(
-                    format="¥%d"
+    b1, b2 = st.columns(2)
+    for col, bonus_month, label in [(b1, 6, "6月ボーナス"), (b2, 12, "12月ボーナス")]:
+        with col:
+            with st.form(f"bonus_form_{bonus_month}"):
+                amount = st.number_input(
+                    f"{label}（手取り・円）",
+                    min_value=0, max_value=20000000,
+                    value=get_bonus_income(selected_year, bonus_month), step=10000,
+                    key=f"bonus_input_{selected_year}_{bonus_month}"
                 )
-        }
-    )
+                submitted = st.form_submit_button(f"{label}を保存", use_container_width=True)
+            if submitted:
+                save_bonus_income(selected_year, bonus_month, amount)
+                st.success(f"{label}を保存しました。")
+                st.rerun()
 
-    st.caption(
-        "ボーナスの手取り35万円を想定した配分です。"
+    st.divider()
+    st.markdown('<div class="section-head">ボーナスの配分シミュレーション</div>', unsafe_allow_html=True)
+    st.caption("設定で決めた配分額を、入力したボーナス手取りから差し引いて残額を自動計算します。")
+    for bonus_month, label in [(6, "6月"), (12, "12月")]:
+        amount = get_bonus_income(selected_year, bonus_month)
+        allocated_saving = settings["bonus_savings"]
+        tax = settings["bonus_tax"]
+        free = settings["bonus_free"]
+        horse = settings["bonus_horse"]
+        allocated = allocated_saving + tax + free + horse
+        remainder = amount - allocated
+        st.markdown(f"**{label}ボーナス：{yen(amount)}**")
+        alloc_df = pd.DataFrame([
+            ["現金貯金", allocated_saving],
+            ["固定資産税など", tax],
+            ["自由費", free],
+            ["競馬予算", horse],
+            ["配分後の残額", remainder],
+        ], columns=["配分項目", "金額"])
+        st.dataframe(
+            alloc_df, use_container_width=True, hide_index=True,
+            column_config={"金額": st.column_config.NumberColumn(format="¥%d")}
+        )
+        if remainder < 0:
+            st.warning(f"{label}ボーナスは配分予定額を {yen(abs(remainder))} 上回っています。配分設定を調整してください。")
+        st.write("")
+
+    st.divider()
+    st.markdown('<div class="section-head">臨時収入</div>', unsafe_allow_html=True)
+    st.caption("臨時収入は「支出・貯蓄入力」から、日付・金額・内容を登録できます。")
+
+
+# =====================================================
+# EXPENSE / SAVING / IRREGULAR INCOME ENTRY
+# =====================================================
+
+elif page == "支出・貯蓄入力":
+    st.markdown('<div class="section-head">収入・支出・投資・貯金を登録</div>', unsafe_allow_html=True)
+    st.caption("日々の支払い、NISA、現金貯金、臨時収入を記録します。")
+
+    tx_type = st.selectbox("登録する種類", ["生活支出", "貯蓄・投資", "臨時収入"], key="entry_type")
+
+    if tx_type == "生活支出":
+        category_options = EXPENSE_CATEGORIES
+        help_text = "食費、光熱費、日用品、競馬など実際に使った金額を入力。"
+    elif tx_type == "貯蓄・投資":
+        category_options = ASSET_CATEGORIES
+        help_text = "NISA積立、子ども用口座への振込、現金貯金など実際に移した金額を入力。"
+    else:
+        category_options = ["臨時収入", "年末調整還付金", "その他収入"]
+        help_text = "給与・児童手当・ボーナス以外に入ってきたお金を入力。"
+
+    st.caption(help_text)
+
+    with st.form("transaction_form", clear_on_submit=True):
+        c1, c2 = st.columns(2)
+        tx_date = c1.date_input("日付", value=today)
+        category = c2.selectbox("項目", category_options)
+        amount = st.number_input("金額（円）", min_value=1, max_value=100000000, value=1000, step=500)
+        memo = st.text_input("メモ（任意）", placeholder="例：スーパー、電気代、NISA積立、臨時収入の内容")
+        submitted = st.form_submit_button("登録する", use_container_width=True)
+
+    if submitted:
+        add_transaction(tx_date, tx_type, category, amount, memo)
+        st.success(f"{yen(amount)} を登録しました。")
+        st.rerun()
+
+
+# =====================================================
+# TRANSACTION LIST / DELETE
+# =====================================================
+
+elif page == "明細・修正":
+    st.markdown('<div class="section-head">登録済み明細</div>', unsafe_allow_html=True)
+    if df.empty:
+        st.info("まだ明細がありません。")
+    else:
+        st.dataframe(
+            df.drop(columns=["id"]), use_container_width=True, hide_index=True,
+            column_config={"amount": st.column_config.NumberColumn("金額", format="¥%d")}
+        )
+        st.markdown('<div class="section-head">明細を削除</div>', unsafe_allow_html=True)
+        options = {
+            f"{row.tx_date}｜{row.tx_type}｜{row.category}｜{yen(row.amount)}｜{row.memo}": int(row.id)
+            for row in df.itertuples()
+        }
+        selected_label = st.selectbox("削除する明細", list(options.keys()))
+        if st.button("選択した明細を削除", type="secondary"):
+            delete_transaction(options[selected_label])
+            st.success("明細を削除しました。")
+            st.rerun()
+
+
+# =====================================================
+# ANNUAL ANALYSIS
+# =====================================================
+
+elif page == "年間分析":
+    st.markdown('<div class="section-head">年間の収支・資産形成</div>', unsafe_allow_html=True)
+    year = st.number_input(
+        "集計する年", min_value=2020, max_value=2100,
+        value=selected_year if "selected_year" in locals() else int(selected_month[:4]),
+        step=1
+    )
+    year = int(year)
+    year_prefix = f"{year}-"
+
+    year_transactions = df[df["tx_date"].str.startswith(year_prefix)].copy() if not df.empty else df.copy()
+    expense_total = sum_type(year_transactions, "生活支出")
+    asset_total = sum_type(year_transactions, "貯蓄・投資")
+    irregular_total = sum_type(year_transactions, "臨時収入")
+
+    salary_rows = conn.execute(
+        "SELECT amount FROM monthly_income WHERE month LIKE ?", (f"{year}-%",)
+    ).fetchall()
+    salary_total = sum(int(r[0]) for r in salary_rows)
+
+    bonus_rows = conn.execute(
+        "SELECT amount FROM bonus_income WHERE year = ?", (year,)
+    ).fetchall()
+    bonus_total = sum(int(r[0]) for r in bonus_rows)
+
+    # Child allowance is displayed as a monthly average setting for the year.
+    child_total = settings["child_monthly"] * 12
+    income_total = salary_total + bonus_total + child_total + irregular_total
+    balance = income_total - expense_total - asset_total
+
+    cards = [
+        ("年間収入", yen(income_total), "入力済み給与・賞与＋児童手当設定＋臨時収入"),
+        ("年間生活支出", yen(expense_total), "生活支出として登録した合計"),
+        ("年間投資・貯金", yen(asset_total), "実際に登録した資産形成額"),
+        ("年間残額", yen(balance), "収入 − 生活支出 − 投資・貯金"),
+    ]
+    cols = st.columns(4)
+    for col, (label, value, note) in zip(cols, cards):
+        with col:
+            st.markdown(
+                f'<div class="metric-card"><div class="metric-label">{label}</div>'
+                f'<div class="metric-value">{value}</div><div class="metric-note">{note}</div></div>',
+                unsafe_allow_html=True
+            )
+
+    st.write("")
+    st.markdown('<div class="section-head">年間収入の内訳</div>', unsafe_allow_html=True)
+    source_df = pd.DataFrame([
+        ["給与手取り（入力済み月のみ）", salary_total],
+        ["6月・12月ボーナス", bonus_total],
+        ["児童手当（月額設定×12）", child_total],
+        ["臨時収入", irregular_total],
+    ], columns=["収入項目", "年間合計"])
+    st.dataframe(source_df, use_container_width=True, hide_index=True,
+                 column_config={"年間合計": st.column_config.NumberColumn(format="¥%d")})
+
+    st.markdown('<div class="section-head">年間の投資・貯金内訳</div>', unsafe_allow_html=True)
+    asset_df = (
+        year_transactions[year_transactions["tx_type"] == "貯蓄・投資"]
+        .groupby("category", as_index=False)["amount"].sum()
+        .sort_values("amount", ascending=False)
+        if not year_transactions.empty else pd.DataFrame(columns=["category", "amount"])
+    )
+    if not asset_df.empty:
+        asset_df.columns = ["項目", "年間合計"]
+        st.dataframe(asset_df, use_container_width=True, hide_index=True,
+                     column_config={"年間合計": st.column_config.NumberColumn(format="¥%d")})
+    else:
+        st.info("この年の投資・貯金実績はまだありません。")
+
+    st.divider()
+    st.markdown('<div class="section-head">年間資産形成目標との比較</div>', unsafe_allow_html=True)
+    p = calculate_plan(settings)
+    target = settings["annual_target"]
+    progress = asset_total
+    st.metric("年間資産形成目標", yen(target), delta=f"実績 {yen(progress)}")
+    st.progress(min(1.0, progress / target) if target > 0 else 0.0)
+    st.caption(f"目標まであと {yen(max(0, target - progress))}。実績は「貯蓄・投資」に登録した金額のみで集計します。")
+
+    st.markdown('<div class="section-head">月別キャッシュフロー</div>', unsafe_allow_html=True)
+    monthly_rows = []
+    for m in range(1, 13):
+        month_key = f"{year}-{m:02d}"
+        m_income = month_income_summary(month_key, df)
+        m_data = get_month_transactions(month_key, df)
+        m_expense = sum_type(m_data, "生活支出")
+        m_asset = sum_type(m_data, "貯蓄・投資")
+        monthly_rows.append({
+            "月": month_key,
+            "収入": m_income["total"],
+            "生活支出": m_expense,
+            "投資・貯金": m_asset,
+            "残額": m_income["total"] - m_expense - m_asset,
+        })
+    st.dataframe(
+        pd.DataFrame(monthly_rows), use_container_width=True, hide_index=True,
+        column_config={
+            "収入": st.column_config.NumberColumn(format="¥%d"),
+            "生活支出": st.column_config.NumberColumn(format="¥%d"),
+            "投資・貯金": st.column_config.NumberColumn(format="¥%d"),
+            "残額": st.column_config.NumberColumn(format="¥%d"),
+        }
     )
 
 
@@ -1232,190 +688,77 @@ elif page == "年間プラン":
 # =====================================================
 
 elif page == "設定":
-
-    st.markdown(
-        '<div class="section-head">'
-        '家計・資産形成の設定'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-    st.caption(
-        "変更した内容は保存され、予算と年間計画に反映されます。"
-    )
+    st.markdown('<div class="section-head">家計・資産形成の設定</div>', unsafe_allow_html=True)
+    st.caption("毎月の予算、児童手当、ボーナス配分、年間目標を設定します。")
 
     with st.form("settings_form"):
-
         st.markdown("### 基本設定")
+        take_home = st.number_input("未入力月の初期給与手取り", min_value=0, value=settings["take_home"], step=5000)
+        annual_target = st.number_input("年間資産形成目標", min_value=0, value=settings["annual_target"], step=100000)
+        start_year = st.number_input("計画開始年", min_value=2020, max_value=2100, value=settings["start_year"], step=1)
+        start_month = st.selectbox("計画開始月", list(range(1, 13)), index=settings["start_month"] - 1)
 
-        take_home = st.number_input(
-            "未入力月の初期手取り",
-            min_value=0,
-            value=settings["take_home"],
-            step=5000
-        )
+        st.markdown("### 毎月の資産形成")
+        nisa_monthly = st.number_input("NISA月額", min_value=0, value=settings["nisa_monthly"], step=5000)
+        child_monthly = st.number_input("児童手当（月平均・子ども用）", min_value=0, value=settings["child_monthly"], step=5000)
+        year_end_refund = st.number_input("年末調整還付金（仮設定）", min_value=0, value=settings["year_end_refund"], step=10000)
+        st.info("24万4,460円は前年の還付実績を参考にした仮設定です。2026年分の実額が分かったら更新してください。")
 
-        annual_target = st.number_input(
-            "年間資産形成目標",
-            min_value=0,
-            value=settings["annual_target"],
-            step=100000
-        )
+        st.markdown("### ボーナス配分（1回あたり）")
+        bonus_savings = st.number_input("現金貯金", min_value=0, value=settings["bonus_savings"], step=10000)
+        bonus_tax = st.number_input("固定資産税など", min_value=0, value=settings["bonus_tax"], step=5000)
+        bonus_free = st.number_input("自由費", min_value=0, value=settings["bonus_free"], step=10000)
+        bonus_horse = st.number_input("競馬予算", min_value=0, value=settings["bonus_horse"], step=5000)
+        bonus_count = st.number_input("年間ボーナス回数", min_value=0, max_value=4, value=settings["bonus_count"], step=1)
 
-        start_year = st.number_input(
-            "計画開始年",
-            min_value=2020,
-            max_value=2100,
-            value=settings["start_year"],
-            step=1
-        )
+        st.markdown("### 毎月の生活予算")
+        horse_monthly = st.number_input("競馬予算", min_value=0, value=settings["horse_monthly"], step=1000)
+        water_electricity = st.number_input("水道・電気", min_value=0, value=settings["water_electricity"], step=1000)
+        communication = st.number_input("通信費", min_value=0, value=settings["communication"], step=1000)
+        insurance = st.number_input("生命保険", min_value=0, value=settings["insurance"], step=1000)
+        gasoline = st.number_input("ガソリン", min_value=0, value=settings["gasoline"], step=1000)
+        lessons = st.number_input("子どもの習い事", min_value=0, value=settings["lessons"], step=1000)
+        subscriptions = st.number_input("サブスク", min_value=0, value=settings["subscriptions"], step=500)
+        food_daily = st.number_input("食費・外食・日用品・衣服", min_value=0, value=settings["food_daily"], step=5000)
 
-        start_month = st.selectbox(
-            "計画開始月",
-            list(range(1, 13)),
-            index=settings["start_month"] - 1
-        )
+        saved = st.form_submit_button("設定を保存", use_container_width=True)
 
-        st.markdown("### 資産形成")
+    if saved:
+        values = {
+            "take_home": take_home,
+            "annual_target": annual_target,
+            "start_year": start_year,
+            "start_month": start_month,
+            "nisa_monthly": nisa_monthly,
+            "child_monthly": child_monthly,
+            "year_end_refund": year_end_refund,
+            "bonus_savings": bonus_savings,
+            "bonus_tax": bonus_tax,
+            "bonus_free": bonus_free,
+            "bonus_horse": bonus_horse,
+            "bonus_count": bonus_count,
+            "horse_monthly": horse_monthly,
+            "water_electricity": water_electricity,
+            "communication": communication,
+            "insurance": insurance,
+            "gasoline": gasoline,
+            "lessons": lessons,
+            "subscriptions": subscriptions,
+            "food_daily": food_daily,
+        }
+        for key, value in values.items():
+            save_setting(key, value)
+        st.success("設定を保存しました。")
+        st.rerun()
 
-        nisa_monthly = st.number_input(
-            "NISA月額",
-            min_value=0,
-            value=settings["nisa_monthly"],
-            step=5000
-        )
-
-        child_monthly = st.number_input(
-            "児童手当（月額）",
-            min_value=0,
-            value=settings["child_monthly"],
-            step=5000
-        )
-
-        bonus_savings = st.number_input(
-            "ボーナス1回あたりの貯金",
-            min_value=0,
-            value=settings["bonus_savings"],
-            step=10000
-        )
-
-        bonus_count = st.number_input(
-            "年間ボーナス回数",
-            min_value=0,
-            max_value=4,
-            value=settings["bonus_count"],
-            step=1
-        )
-
-        year_end_refund = st.number_input(
-            "年末調整還付金（仮設定）",
-            min_value=0,
-            value=settings["year_end_refund"],
-            step=10000
-        )
-
-        st.info(
-            "24万4,460円は前年実績を参考にした仮設定です。"
-            "2026年分の実際の還付金が分かったら更新してください。"
-        )
-
-        st.markdown("### 毎月の家計予算")
-
-        horse_monthly = st.number_input(
-            "競馬予算",
-            min_value=0,
-            value=settings["horse_monthly"],
-            step=1000
-        )
-
-        water_electricity = st.number_input(
-            "水道・電気",
-            min_value=0,
-            value=settings["water_electricity"],
-            step=1000
-        )
-
-        communication = st.number_input(
-            "通信費",
-            min_value=0,
-            value=settings["communication"],
-            step=1000
-        )
-
-        insurance = st.number_input(
-            "生命保険",
-            min_value=0,
-            value=settings["insurance"],
-            step=1000
-        )
-
-        gasoline = st.number_input(
-            "ガソリン",
-            min_value=0,
-            value=settings["gasoline"],
-            step=1000
-        )
-
-        lessons = st.number_input(
-            "子どもの習い事",
-            min_value=0,
-            value=settings["lessons"],
-            step=1000
-        )
-
-        subscriptions = st.number_input(
-            "サブスク",
-            min_value=0,
-            value=settings["subscriptions"],
-            step=500
-        )
-
-        food_daily = st.number_input(
-            "食費・外食・日用品・衣服",
-            min_value=0,
-            value=settings["food_daily"],
-            step=5000
-        )
-
-        saved = st.form_submit_button(
-            "設定を保存",
-            use_container_width=True
-        )
-
-        if saved:
-
-            new_values = {
-                "take_home": take_home,
-                "annual_target": annual_target,
-                "start_year": start_year,
-                "start_month": start_month,
-                "nisa_monthly": nisa_monthly,
-                "child_monthly": child_monthly,
-                "bonus_savings": bonus_savings,
-                "bonus_count": bonus_count,
-                "year_end_refund": year_end_refund,
-                "horse_monthly": horse_monthly,
-                "water_electricity": water_electricity,
-                "communication": communication,
-                "insurance": insurance,
-                "gasoline": gasoline,
-                "lessons": lessons,
-                "subscriptions": subscriptions,
-                "food_daily": food_daily,
-            }
-
-            for key, value in new_values.items():
-
-                save_setting(
-                    key,
-                    value
-                )
-
-            st.success(
-                "設定を保存しました。"
-            )
-
-            st.rerun()
+    st.divider()
+    st.markdown('<div class="section-head">現在の年間資産形成プラン（目安）</div>', unsafe_allow_html=True)
+    current_settings = get_settings()
+    current_plan = calculate_plan(current_settings)
+    st.write(f"- NISA：年間 {yen(current_plan['nisa_annual'])}")
+    st.write(f"- 児童手当：年間 {yen(current_plan['child_annual'])}")
+    st.write(f"- ボーナス貯金：年間 {yen(current_plan['bonus_annual'])}")
+    st.write(f"- 給料からの現金貯金：年間 {yen(current_plan['salary_savings_annual'])}（月平均 {yen(current_plan['monthly_salary_savings'])}）")
 
 
 # =====================================================
@@ -1423,8 +766,7 @@ elif page == "設定":
 # =====================================================
 
 st.divider()
-
 st.caption(
     "GEO MONEY | データは geo_money.db に保存されます。"
-    "定期的にデータベースのバックアップを取ってください。"
+    "既存の収支・月別手取りデータは維持されます。定期的にデータベースをバックアップしてください。"
 )
